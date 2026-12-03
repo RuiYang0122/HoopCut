@@ -1,0 +1,727 @@
+# Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
+
+# Ultralytics YOLO Continuous Integration (CI) GitHub Actions tests
+
+name: CI
+
+permissions:
+  contents: read
+
+env:
+  PYTHONFAULTHANDLER: 1
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths-ignore: # docs-only PRs are validated by Publish Docs (docs.yml)
+      - "docs/**"
+      - "**.md"
+  schedule:
+    - cron: "0 8 * * *" # runs at 08:00 UTC every day
+  workflow_dispatch:
+    inputs:
+      benchmarks:
+        description: "Run Benchmarks"
+        default: true
+        type: boolean
+      tests:
+        description: "Run Tests"
+        default: true
+        type: boolean
+      gpu:
+        description: "Run GPU"
+        default: true
+        type: boolean
+      amd-gpu:
+        description: "Run AMD GPU"
+        default: true
+        type: boolean
+      raspberrypi:
+        description: "Run Raspberry Pi"
+        default: true
+        type: boolean
+      nvidia-jetson:
+        description: "Run NVIDIA Jetson"
+        default: true
+        type: boolean
+      conda:
+        description: "Run Conda"
+        default: true
+        type: boolean
+
+jobs:
+  # Builds the shared CI asset cache once; every job that needs: Assets restores it
+  Assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ultralytics/actions/setup-uv@main # outside the composite so it adds no post step to every consumer
+        with:
+          python-version: "3.13"
+      - uses: ./.github/actions/ci-assets
+        with:
+          build: true
+
+  Benchmarks:
+    needs: Assets
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.benchmarks == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ${{ matrix.os }}
+    env:
+      # Keep benchmark jobs hermetic so missing export deps fail during setup instead of mutating mid-run.
+      YOLO_AUTOINSTALL: "false"
+    strategy:
+      fail-fast: false
+      matrix:
+        # Temporarily disable windows-latest due to https://github.com/ultralytics/ultralytics/actions/runs/13020330819/job/36319338854?pr=18921
+        os: [ubuntu-latest, macos-latest, ubuntu-26.04-arm]
+        python: ["3.13"]
+        model: [yolo26n]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ultralytics/actions/setup-uv@main
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install requirements
+        uses: ultralytics/actions/retry@main
+        with:
+          retries: 3
+          retry_delay_seconds: 20
+          timeout_minutes: 20
+          run: |
+            # Pin PNNX until 20260704 NCNN inference segfault is fixed: https://github.com/pnnx/pnnx/issues/293
+            uv pip install -e ".[export,export-executorch]" \
+              ncnn pnnx==20260526 "coverage[toml]" \
+              --torch-backend cpu
+            # Core AI benchmark rows: export on macOS and x86_64 Linux, inference on macOS (a no-op on Linux arm64)
+            uv pip install -e ".[export-coreai]" --torch-backend cpu
+      - name: Check environment
+        run: |
+          yolo checks
+          uv pip list
+      - uses: ./.github/actions/ci-assets
+      - name: Benchmark DetectionModel
+        shell: bash
+        run: coverage run -a --source=ultralytics -m ultralytics.cfg.__init__ benchmark model='path with spaces/${{ matrix.model }}.pt' imgsz=160 verbose=0.216
+      - name: Benchmark ClassificationModel
+        shell: bash
+        run: coverage run -a --source=ultralytics -m ultralytics.cfg.__init__ benchmark model='path with spaces/${{ matrix.model }}-cls.pt' imgsz=160 verbose=0.249
+      - name: Benchmark YOLOE SegmentationModel
+        shell: bash
+        # Prompt-free classes don't map to COCO, so verbose=True checks exports without a metric floor
+        run: coverage run -a --source=ultralytics -m ultralytics.cfg.__init__ benchmark model=yoloe-26n-seg-pf.pt imgsz=160 verbose=True
+      - name: Benchmark SegmentationModel
+        shell: bash
+        run: coverage run -a --source=ultralytics -m ultralytics.cfg.__init__ benchmark model='path with spaces/${{ matrix.model }}-seg.pt' imgsz=160 verbose=0.21
+      - name: Benchmark PoseModel
+        shell: bash
+        run: coverage run -a --source=ultralytics -m ultralytics.cfg.__init__ benchmark model='path with spaces/${{ matrix.model }}-pose.pt' imgsz=160 verbose=0.179
+      - name: Benchmark OBBModel
+        shell: bash
+        run: coverage run -a --source=ultralytics -m ultralytics.cfg.__init__ benchmark model='path with spaces/${{ matrix.model }}-obb.pt' imgsz=160 verbose=0.371
+      - name: Benchmark SemanticSegmentationModel
+        shell: bash
+        run: coverage run -a --source=ultralytics -m ultralytics.cfg.__init__ benchmark model='path with spaces/${{ matrix.model }}-sem.pt' imgsz=160 verbose=0.189
+      - name: Benchmark DepthModel
+        shell: bash
+        run: coverage run -a --source=ultralytics -m ultralytics.cfg.__init__ benchmark model='path with spaces/${{ matrix.model }}-depth.pt' imgsz=160 verbose=0.5
+      - name: Merge Coverage Reports
+        run: |
+          coverage xml -o coverage-benchmarks.xml
+      - name: Upload Coverage Reports to CodeCov
+        if: github.repository == 'ultralytics/ultralytics'
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          flags: Benchmarks
+          fail_ci_if_error: false
+          use_oidc: true
+      - name: Benchmark Summary
+        run: |
+          cat benchmarks.log
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat benchmarks.log >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+  Tests:
+    needs: Assets
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 60
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest, ubuntu-26.04-arm]
+        python: ["3.13"]
+        torch: [latest]
+        include:
+          - os: ubuntu-latest
+            python: "3.8" # torch 1.8.0 requires python >=3.6, <=3.9
+            torch: "1.8.0"
+            torchvision: "0.9.0"
+          - os: ubuntu-latest
+            python: "3.15"
+            torch: latest
+            extras: solutions # onnxruntime and openvino have no cp315 wheels yet
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ultralytics/actions/setup-uv@main
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install requirements
+        shell: bash # for Windows compatibility
+        run: |
+          torch=""
+          if [ "${{ matrix.torch }}" != "latest" ]; then
+              torch="torch==${{ matrix.torch }} torchvision==${{ matrix.torchvision }}"
+          fi
+          uv pip install -e ".[${{ matrix.extras || 'export-base,export-openvino,solutions' }}]" \
+            $torch aiohttp pytest-cov pytest-xdist "git+https://github.com/ultralytics/CLIP.git" \
+            ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' && 'faster-coco-eval' || '' }} \
+            --torch-backend cpu
+      - name: Check environment
+        run: |
+          yolo checks
+          uv pip list
+      - uses: ./.github/actions/ci-assets
+      - name: Pytest tests
+        shell: bash # for Windows compatibility
+        # GitHub-hosted ARM runners have disconnected under xdist auto-parallelism and the 3-vCPU/7GB macOS runners
+        # starve for memory, so both cap at 2 workers; single-process ARM was every PR run's critical path.
+        run: |
+          # --max-worker-restart=0 fails fast on a worker crash: loadfile re-queues the crashed test onto replacement
+          # workers (pytest-dev/pytest-xdist#1371), which crash-loop or hang instead of adding coverage
+          workers=${{ (matrix.os == 'macos-latest' || endsWith(matrix.os, '-arm')) && '2' || 'auto' }}
+          # Python 3.15 skips ONNX Runtime and OpenVINO tests until cp315 wheels ship (then drop this and the 3.15 extras):
+          # https://github.com/microsoft/onnxruntime/issues/33271, https://github.com/openvinotoolkit/openvino/issues/38721
+          skip=""
+          [[ "${{ matrix.python }}" == "3.15" ]] && skip="not (test_export_onnx or test_export_stedgeai or test_export_openvino or test_utils_benchmarks or test_multichannel or test_grayscale)"
+          pytest -n "$workers" --dist=loadfile --max-worker-restart=0 --cov=ultralytics/ --cov-report=xml tests/ --export-env base -k "$skip"
+        env:
+          YOLO_AUTOINSTALL: "false"
+      - name: Windows ML export and predict
+        if: matrix.os == 'windows-latest'
+        run: |
+          uv pip uninstall onnxruntime
+          uv pip install onnxruntime-windowsml
+          python -c "import torch; import onnxruntime as ort; from importlib.metadata import version; from ultralytics import YOLO; from ultralytics.nn.backends.onnx import ONNXBackend; path = YOLO('yolo26n.pt').export(format='onnx', imgsz=32); YOLO(path)(imgsz=32); threads = torch.get_num_threads(); options = ort.SessionOptions(); options.intra_op_num_threads = 1; backend = ONNXBackend(path, torch.device('cpu'), session_options=options); assert backend.session_options is options and options.has_providers() and backend.session.get_session_options().intra_op_num_threads == 1; assert torch.get_num_threads() == threads; print(version('onnxruntime-windowsml'))"
+      - name: Upload Coverage Reports to CodeCov
+        if: github.repository == 'ultralytics/ultralytics' # && matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          flags: Tests
+          fail_ci_if_error: false
+          use_oidc: true
+
+  # Shared runner CI keeps current stacks on the main path; legacy torch shards are isolated only where needed.
+  SlowTests:
+    needs: Assets
+    if: (github.event_name == 'workflow_dispatch' && github.event.inputs.tests == 'true') || github.event_name == 'schedule'
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 90
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest, ubuntu-26.04-arm]
+        python: ["3.14"]
+        torch: [latest]
+        include:
+          # Legacy PyTorch shards keep NumPy <2 only where the older torch builds actually need it.
+          - os: ubuntu-latest
+            python: "3.8" # torch 1.8.0 requires python >=3.6, <=3.9
+            torch: "1.8.0"
+            torchvision: "0.9.0"
+          - os: ubuntu-latest
+            python: "3.9"
+            torch: "1.9.0"
+            torchvision: "0.10.0"
+            numpy_extra: export-legacy-torch
+          - os: ubuntu-latest
+            python: "3.9"
+            torch: "1.10.0"
+            torchvision: "0.11.0"
+            numpy_extra: export-legacy-torch
+          - os: ubuntu-latest
+            python: "3.10"
+            torch: "1.11.0"
+            torchvision: "0.12.0"
+            numpy_extra: export-legacy-torch
+          - os: ubuntu-latest
+            python: "3.10"
+            torch: "1.12.0"
+            torchvision: "0.13.0"
+            numpy_extra: export-legacy-torch
+          - os: ubuntu-latest
+            python: "3.10"
+            torch: "1.13.0"
+            torchvision: "0.14.0"
+            numpy_extra: export-legacy-torch
+          - os: ubuntu-latest
+            python: "3.11"
+            torch: "2.0.0"
+            torchvision: "0.15.0"
+            numpy_extra: export-legacy-torch
+          - os: ubuntu-latest
+            python: "3.11"
+            torch: "2.1.0"
+            torchvision: "0.16.0"
+            numpy_extra: export-legacy-torch
+          - os: ubuntu-latest
+            python: "3.12"
+            torch: "2.2.0"
+            torchvision: "0.17.0"
+            numpy_extra: export-legacy-torch
+          - os: ubuntu-latest
+            python: "3.12"
+            torch: "2.3.0"
+            torchvision: "0.18.0"
+            numpy_extra: export-legacy-torch # torchvision 0.18.0 adjust_hue casts negative hue via np.uint8(), rejected by NumPy 2 (fixed in torchvision 0.19.0)
+          - os: ubuntu-latest
+            python: "3.12"
+            torch: "2.4.0"
+            torchvision: "0.19.0"
+          - os: ubuntu-latest
+            python: "3.12"
+            torch: "2.5.0"
+            torchvision: "0.20.0"
+          - os: ubuntu-latest
+            python: "3.13"
+            torch: "2.6.0"
+            torchvision: "0.21.0"
+          - os: ubuntu-latest
+            python: "3.13"
+            torch: "2.7.0"
+            torchvision: "0.22.0"
+          - os: ubuntu-latest
+            python: "3.13"
+            torch: "2.8.0"
+            torchvision: "0.23.0"
+          - os: ubuntu-latest
+            python: "3.14"
+            torch: "2.9.0"
+            torchvision: "0.24.0"
+          - os: ubuntu-latest
+            python: "3.14"
+            torch: "2.10.0"
+            torchvision: "0.25.0"
+          - os: ubuntu-latest
+            python: "3.14"
+            torch: "2.11.0"
+            torchvision: "0.26.0"
+          - os: ubuntu-latest
+            python: "3.14"
+            torch: "2.12.0"
+            torchvision: "0.27.0"
+          - os: ubuntu-latest
+            python: "3.14"
+            torch: "2.13.0"
+            torchvision: "0.28.0"
+          - os: ubuntu-latest
+            python: "3.14"
+            torch: "2.14.0"
+            torchvision: "0.29.0"
+          - os: ubuntu-latest
+            python: "3.14"
+            torch: "2.15.0"
+            torchvision: "0.29.2"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ultralytics/actions/setup-uv@main
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install requirements
+        shell: bash # for Windows compatibility
+        run: |
+          legacy_extra=""
+          if [ -n "${{ matrix.numpy_extra }}" ]; then
+            legacy_extra=",${{ matrix.numpy_extra }}"
+          fi
+          torch=""
+          if [ "${{ matrix.torch }}" != "latest" ]; then
+            torch="torch==${{ matrix.torch }} torchvision==${{ matrix.torchvision }}"
+          fi
+          uv pip install -e ".[export-base,export-openvino,solutions${legacy_extra}]" $torch \
+            aiohttp faster-coco-eval mlflow pytest-cov pytest-xdist "git+https://github.com/ultralytics/CLIP.git" \
+            --torch-backend cpu
+      - name: Check environment
+        run: |
+          yolo checks
+          uv pip list
+      - uses: ./.github/actions/ci-assets
+      - name: Pytest tests
+        shell: bash # for Windows compatibility
+        timeout-minutes: 60 # ~2x the slowest observed run (~30 min on Ubuntu ARM)
+        # -n 2 limits parallelism for resource-heavy base export tests on shared runners. The ARM runner is
+        # single-process to avoid xdist worker overhead and runner disconnects during long slow-test runs.
+        run: |
+          workers=${{ endsWith(matrix.os, '-arm') && '0' || '2' }}
+          PYTHONUNBUFFERED=1 pytest -n "$workers" --dist=loadfile --max-worker-restart=0 -vv -s --slow --durations=50 --durations-min=1 --cov=ultralytics/ --cov-report=xml tests/ --export-env base
+        env:
+          YOLO_AUTOINSTALL: "false"
+      - name: Upload Coverage Reports to CodeCov
+        if: github.repository == 'ultralytics/ultralytics'
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          flags: SlowTests
+          fail_ci_if_error: false
+          use_oidc: true
+
+  # Lists the export environments that need their own virtualenv (EXPORT_ENVS in ultralytics/engine/exporter.py)
+  ExportEnvs:
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.tests == 'true') || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      envs: ${{ steps.list.outputs.envs }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ultralytics/actions/setup-uv@main
+        with:
+          python-version: "3.13"
+      - run: uv pip install -e . --torch-backend cpu
+      - id: list
+        env:
+          YOLO_VERBOSE: "False" # keep first-run settings messages out of the list
+        run: echo "envs=$(python .github/scripts/create-export-env.py --list | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+  # Export recipes that need their own environments are validated here, one parallel job each, so the shared CI jobs
+  # stay lean and the slowest environment (IMX) sets the wall time instead of the sum of all of them.
+  IsolatedExports:
+    needs: [Assets, ExportEnvs]
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 120
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.ExportEnvs.outputs.envs) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ultralytics/actions/setup-uv@main
+        with:
+          python-version: "3.13"
+      - name: Install Java for IMX export
+        if: matrix.env == 'isolated-imx'
+        uses: ultralytics/actions/retry@main
+        with:
+          retries: 3
+          retry_delay_seconds: 60
+          timeout_minutes: 10
+          run: sudo apt-get update && sudo apt-get install -y openjdk-21-jre-headless
+      - name: Install base package
+        run: uv pip install -e . --torch-backend cpu
+      - uses: ./.github/actions/ci-assets
+      - name: Build environment and run export tests
+        env:
+          ULTRALYTICS_ISOLATED_VENVS: ${{ runner.temp }}/venvs
+          YOLO_AUTOINSTALL: "false"
+        run: |
+          python .github/scripts/create-export-env.py --env "${{ matrix.env }}"
+          "${ULTRALYTICS_ISOLATED_VENVS}/${{ matrix.env }}/bin/python" -m pytest -vv -s tests/test_exports.py \
+            --export-env "${{ matrix.env }}" --cov=ultralytics/ --cov-report=xml \
+            ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--slow' || '' }}
+      - name: Upload Coverage Reports to CodeCov
+        if: github.repository == 'ultralytics/ultralytics'
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          flags: IsolatedExports
+          fail_ci_if_error: false
+          use_oidc: true
+
+  GPU:
+    needs: Assets
+    if: github.repository == 'ultralytics/ultralytics' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'workflow_dispatch' || github.event.inputs.gpu == 'true')
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 60
+    runs-on: gpu-latest
+    env:
+      YOLO_AUTOINSTALL: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ultralytics/actions/setup-uv@main
+        with:
+          activate-environment: false # each runner is single-use: install over the image's CUDA torch, not a fresh venv
+      - name: Install requirements
+        run: |
+          sed -i'' -e 's/"opencv-python/"opencv-python-headless/' pyproject.toml  # headless OpenCV
+          # Use the CUDA 13 ONNX Runtime wheel; ModelOpt still pins its CUDA 12 predecessor.
+          uv pip install --system -e ".[export-base]" pytest-cov timm "git+https://github.com/ultralytics/CLIP.git" onnxruntime-gpu tensorrt-cu13 "nvidia-modelopt[onnx]>=0.44" lap cloudpickle --torch-backend cu132 --excludes <(echo onnxruntime) --overrides <(echo "onnxruntime-gpu[cuda]>=1.30.0")
+      - name: Check environment
+        run: |
+          yolo checks
+          uv pip list
+      - uses: ./.github/actions/ci-assets
+      - name: Pytest tests
+        run: |
+          slow=""
+          if [[ "${{ github.event_name }}" =~ ^(schedule|workflow_dispatch)$ ]]; then
+            slow="--slow"
+          fi
+          pytest $slow --cov=ultralytics/ --cov-report xml tests/test_cuda.py -sv
+        env:
+          PIP_BREAK_SYSTEM_PACKAGES: 1
+      - name: Upload Coverage Reports to CodeCov
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          flags: GPU
+          fail_ci_if_error: false
+          use_oidc: true
+
+  AMD_GPU:
+    if: github.repository == 'ultralytics/ultralytics' && (github.event_name == 'schedule' || github.event.inputs.amd-gpu == 'true')
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 120
+    runs-on: amd-gpu-latest
+    concurrency: # a newer run-all on the same PR supersedes its queued/running hardware jobs
+      group: amd-gpu-${{ github.event_name }}-${{ github.ref_name }}
+      cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+    env:
+      YOLO_AUTOINSTALL: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ultralytics/actions/setup-uv@main
+        with:
+          python-version: "3.12"
+      - name: Install requirements
+        run: |
+          uv pip install "torch[device-all]==2.13.0+rocm10.0.0" "torchvision[device-all]==0.28.0+rocm10.0.0" --index-url https://stable.repo.amd.com/rocm/whl-next/ --index-strategy unsafe-best-match
+          uv pip install -e . pytest-cov "onnx>=1.12.0,<2.0.0" "onnxslim>=0.1.82"
+          uv pip install "onnxruntime-ep-migraphx==1.0.0+rocm10.0.0" "migraphx-libs==2.17.0+rocm10.0.0" --extra-index-url https://stable.repo.amd.com/rocm/onnxruntime/whl-next/ --extra-index-url https://stable.repo.amd.com/rocm/migraphx/whl-next/ --index-strategy unsafe-best-match
+        env:
+          PIP_BREAK_SYSTEM_PACKAGES: 1
+      - name: Check environment
+        run: |
+          yolo checks
+          uv pip list
+      - name: Pytest ROCm tests
+        run: |
+          pytest --slow --cov=ultralytics/ --cov-report xml tests/test_rocm.py -sv
+        env:
+          PIP_BREAK_SYSTEM_PACKAGES: 1
+          ORT_MIGRAPHX_CACHE_DIR: ${{ runner.temp }}/migraphx_cache # emptied by the runner after every job
+      - name: Upload Coverage Reports to CodeCov
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          flags: AMD_GPU
+          fail_ci_if_error: false
+          use_oidc: true
+
+  # Raspberry Pi stays separate because it is a long-tail self-hosted runner with its own setup and cleanup flow.
+  RaspberryPi:
+    needs: Assets
+    if: github.repository == 'ultralytics/ultralytics' && (github.event_name == 'schedule' || github.event.inputs.raspberrypi == 'true')
+    timeout-minutes: 120
+    runs-on: raspberry-pi
+    concurrency: # a newer run-all on the same PR supersedes its queued/running hardware jobs
+      group: raspberry-pi-${{ github.event_name }}-${{ github.ref_name }}
+      cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+    steps:
+      - name: Clean up runner
+        uses: eviden-actions/clean-self-hosted-runner@v1.4.46
+      - uses: actions/checkout@v7
+      - name: Activate Virtual Environment for Tests
+        run: |
+          python3.11 -m venv env-tests
+          source env-tests/bin/activate
+          echo PATH=$PATH >> $GITHUB_ENV
+      - uses: ultralytics/actions/setup-uv@main
+        with:
+          activate-environment: false # use env-tests above
+      - name: Install requirements
+        uses: ultralytics/actions/retry@main
+        with:
+          retries: 3
+          retry_delay_seconds: 20
+          timeout_minutes: 20
+          run: |
+            uv pip install -e ".[export]" pytest pytest-xdist mlflow faster-coco-eval --torch-backend cpu
+      - name: Check environment
+        run: |
+          yolo checks
+          uv pip list
+      - uses: ./.github/actions/ci-assets
+      - name: Pytest tests
+        run: pytest -n auto --dist=loadfile --max-worker-restart=0 --slow tests/ --export-env base
+      - name: Activate Virtual Environment for Benchmarks
+        run: |
+          python3.11 -m venv env-benchmarks
+          source env-benchmarks/bin/activate
+          echo PATH=$PATH >> $GITHUB_ENV
+      - name: Install requirements
+        uses: ultralytics/actions/retry@main
+        with:
+          retries: 3
+          retry_delay_seconds: 20
+          timeout_minutes: 20
+          run: |
+            uv pip install -e ".[export]" pytest mlflow faster-coco-eval --torch-backend cpu
+      - name: Check environment
+        run: |
+          yolo checks
+          uv pip list
+      - name: Benchmark DetectionModel
+        run: python -m ultralytics.cfg.__init__ benchmark model='yolo26n.pt' imgsz=160 verbose=0.216
+      - name: Benchmark ClassificationModel
+        run: python -m ultralytics.cfg.__init__ benchmark model='yolo26n-cls.pt' imgsz=160 verbose=0.249
+      - name: Benchmark YOLOE SegmentationModel
+        run: python -m ultralytics.cfg.__init__ benchmark model=yoloe-26n-seg-pf.pt imgsz=160 verbose=True
+      - name: Benchmark SegmentationModel
+        run: python -m ultralytics.cfg.__init__ benchmark model='yolo26n-seg.pt' imgsz=160 verbose=0.21
+      - name: Benchmark PoseModel
+        run: python -m ultralytics.cfg.__init__ benchmark model='yolo26n-pose.pt' imgsz=160 verbose=0.179
+      - name: Benchmark OBBModel
+        run: python -m ultralytics.cfg.__init__ benchmark model='yolo26n-obb.pt' imgsz=160 verbose=0.371
+      - name: Benchmark SemanticSegmentationModel
+        run: python -m ultralytics.cfg.__init__ benchmark model='yolo26n-sem.pt' imgsz=160 verbose=0.189
+      - name: Benchmark Summary
+        run: |
+          tee -a "$GITHUB_STEP_SUMMARY" < benchmarks.log
+      - name: Clean up runner
+        uses: eviden-actions/clean-self-hosted-runner@v1.4.46
+
+  NVIDIA_Jetson:
+    if: github.repository == 'ultralytics/ultralytics' && (github.event_name == 'schedule' || github.event.inputs.nvidia-jetson == 'true')
+    timeout-minutes: 120
+    runs-on: ${{ matrix.runner }}
+    concurrency: # a newer run-all on the same PR supersedes its queued/running hardware jobs
+      group: jetson-${{ matrix.name }}-${{ github.event_name }}-${{ github.ref_name }}
+      cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [JetPack6.2, JetPack5.1.2]
+        include:
+          - name: JetPack6.2
+            python: "3.10"
+            runner: jetson-jp62
+            numpy: "1.26.4"
+            torch_whl: "https://github.com/ultralytics/assets/releases/download/v0.0.0/torch-2.5.0a0+872d972e41.nv24.08-cp310-cp310-linux_aarch64.whl"
+            torchvision_whl: "https://github.com/ultralytics/assets/releases/download/v0.0.0/torchvision-0.20.0a0+afc54f7-cp310-cp310-linux_aarch64.whl"
+            onnxruntime_whl: "https://github.com/ultralytics/assets/releases/download/v0.0.0/onnxruntime_gpu-1.20.0-cp310-cp310-linux_aarch64.whl"
+          - name: JetPack5.1.2
+            python: "3.8"
+            runner: jetson-jp512
+            numpy: "1.23.5"
+            torch_whl: "https://github.com/ultralytics/assets/releases/download/v0.0.0/torch-2.2.0-cp38-cp38-linux_aarch64.whl"
+            torchvision_whl: "https://github.com/ultralytics/assets/releases/download/v0.0.0/torchvision-0.17.2+c1d70fe-cp38-cp38-linux_aarch64.whl"
+            onnxruntime_whl: "https://github.com/ultralytics/assets/releases/download/v0.0.0/onnxruntime_gpu-1.16.3-cp38-cp38-linux_aarch64.whl"
+    steps:
+      - name: Clean up runner
+        uses: eviden-actions/clean-self-hosted-runner@v1.4.46
+      - uses: actions/checkout@v7
+      - uses: ultralytics/actions/setup-uv@main
+        with:
+          activate-environment: false # use the venv below
+      - name: Activate virtual environment
+        run: |
+          python${{ matrix.python }} -m venv env --system-site-packages
+          source env/bin/activate
+          echo PATH=$PATH >> $GITHUB_ENV
+          echo YOLO_CONFIG_DIR=$RUNNER_TEMP >> $GITHUB_ENV # per-runner settings; runners on one host share HOME
+      - name: Install requirements
+        uses: ultralytics/actions/retry@main
+        with:
+          retries: 3
+          retry_delay_seconds: 60
+          timeout_minutes: 60
+          run: |
+            uv pip install -e ".[export]" pytest \
+            "${{ matrix.torch_whl }}" "${{ matrix.torchvision_whl }}" "${{ matrix.onnxruntime_whl }}" \
+            --index-strategy unsafe-best-match
+            uv pip install "numpy==${{ matrix.numpy }}"
+      - name: Check environment
+        run: |
+          yolo checks
+          uv pip list
+      - name: Pytest tests
+        run: pytest --slow tests/test_cuda.py
+      - name: Clean up runner
+        uses: eviden-actions/clean-self-hosted-runner@v1.4.46
+
+  Conda:
+    if: github.repository == 'ultralytics/ultralytics' && (github.event_name == 'schedule' || github.event.inputs.conda == 'true')
+    timeout-minutes: 120
+    runs-on: ${{ matrix.os }}
+    env:
+      YOLO_AUTOINSTALL: "false"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.12"]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: ultralytics/actions/setup-uv@main
+        with:
+          activate-environment: false # use the conda env
+          ignore-empty-workdir: true # nothing is checked out yet
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          channels: conda-forge
+          channel-priority: strict
+          conda-remove-defaults: true
+          activate-environment: anaconda-client-env
+      - name: Install Ultralytics package from conda-forge
+        timeout-minutes: 20
+        # Solve python with the rest: a pre-created env keeps setuptools>=82, which current pytorch rejects (<82), so
+        # conda falls back to pytorch 2.6.0 cpu_generic, whose oneDNN conv backward hangs pose training
+        run: conda install --yes python=${{ matrix.python }} pytorch-cpu torchvision ultralytics openvino
+      - name: Install pip packages
+        run: |
+          VERSION=$(python -c "from importlib.metadata import version; print(version('ultralytics'))")
+          uv pip install pytest "ultralytics[export-base,export-openvino,solutions]==${VERSION}" "git+https://github.com/ultralytics/CLIP.git"
+      - name: Check environment
+        run: conda list
+      - name: Test benchmark CLI
+        run: yolo benchmark model=yolo26n.pt data='coco8.yaml' imgsz=640 format=onnx
+      - name: Test Python
+        # Note this step must use the updated default bash environment, not a Python environment
+        run: |
+          python -c "
+          from ultralytics import YOLO
+          model = YOLO('yolo26n.pt')
+          results = model.train(data='coco8.yaml', epochs=3, imgsz=160)
+          results = model.val(imgsz=160)
+          results = model.predict(imgsz=160)
+          results = model.export(format='onnx', imgsz=160)
+          "
+      - name: PyTest Setup
+        run: |
+          VERSION=$(python -c "from importlib.metadata import version; print(version('ultralytics'))")
+          git clone --depth 1 --branch v$VERSION https://github.com/ultralytics/ultralytics.git
+      - name: test_cli.py
+        run: pytest ultralytics/tests/test_cli.py -v -s
+      - name: test_cuda.py
+        run: pytest ultralytics/tests/test_cuda.py -v -s
+      - name: test_engine.py
+        run: pytest ultralytics/tests/test_engine.py -v -s
+      - name: test_exports.py
+        run: pytest ultralytics/tests/test_exports.py -v -s --export-env base
+      - name: test_integrations.py
+        run: pytest ultralytics/tests/test_integrations.py -v -s
+      - name: test_solutions.py
+        run: pytest ultralytics/tests/test_solutions.py -v -s
+      # WARNING: tests hang here for unknown reasons https://github.com/ultralytics/ultralytics/pull/21577
+      # - name: test_python.py
+      #   run: pytest ultralytics/tests/test_python.py -vv -s

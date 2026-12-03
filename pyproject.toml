@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hoopcut"
+version = "0.2.0"
+description = "AI 篮球视频自动剪辑系统"
+readme = "README.md"
+requires-python = ">=3.10,<3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+  "numpy>=1.24,<3",
+  "opencv-python>=4.8,<5",
+  "torch>=2.6,<3",
+  "ultralytics>=8.3,<9",
+]
+
+[project.optional-dependencies]
+studio = ["Flask>=3.1,<4", "Flask-SocketIO>=5.5,<6", "simple-websocket>=1.1,<2"]
+
+[project.scripts]
+hoopcut = "hoopcut.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["hoopcut", "hoopcut.*"]
+
+[tool.setuptools.package-data]
+hoopcut = ["models/*.pt"]
