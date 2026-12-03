@@ -1,106 +1,159 @@
-# HoopCut
+# 🏀 HoopCut
 
-**AI 篮球视频自动剪辑系统**
+<div align="center">
 
-HoopCut 从训练或比赛录像中识别进球，按设定的前后时长截取片段，并合并为一段 MP4 集锦。使用命令行即可运行完整流程，也可以在本地工作台导入视频、查看处理进度和跳转到各个进球片段。
+![Python](https://img.shields.io/badge/Python-3.8+-blue?style=for-the-badge&logo=python)
+![YOLOv8](https://img.shields.io/badge/YOLOv8-AI%20Detection-green?style=for-the-badge)
+![Flask](https://img.shields.io/badge/Flask-Backend-red?style=for-the-badge&logo=flask)
 
-![HoopCut 剪辑工作台，左侧为篮球穿过篮圈时的蓝色轨迹与红色检测框](docs/screenshots/workbench.png)
+**🎯 基于AI的篮球视频自动剪辑系统**
 
-## 演示视频
+使用YOLOv8深度学习模型实现篮球进球自动检测和视频集锦生成的后端API服务。
+
+</div>
+
+## 前端页面展示
+
+![HoopCut 剪辑工作台](docs/screenshots/workbench.png)
+
+## 🎬 演示视频
+<video src="./assets/result-demo.mp4" controls width="720">
+你的浏览器不支持 video 标签。可点击链接直接下载查看。
+</video>
+
 
 https://github.com/user-attachments/assets/8723aabc-38b1-4c8e-90a3-13d688a820bf
 
-仓库保留了 2025 年录制的[球场演示](assets/run-demo.mp4)和[初版运行记录](assets/result-demo.mp4)。
-
-## 项目时间线
-
-| 时间 | 里程碑 |
-| --- | --- |
-| 2025 年 10 月 | 上传首版检测与剪辑代码、YOLOv8 权重和演示视频。[初始提交](https://github.com/RuiYang0122/HoopCut/commit/4d1297c) |
-| 2025 年 12 月 | 加入篮球轨迹追踪与首版操作界面。[轨迹追踪](https://github.com/RuiYang0122/HoopCut/commit/427ab1f) · [操作界面](https://github.com/RuiYang0122/HoopCut/commit/c101d9c) |
-| 2026 年 5 月 | 项目从 TikTok-Player 更名为 HoopCut。[更名提交](https://github.com/RuiYang0122/HoopCut/commit/10cf93d) |
-| 2026 年 12 月 | 重组检测和剪辑模块，加入独立命令行入口，重做可选工作台与文档。 |
-
-YOLOv8 权重来自 **2025 年 10 月的初版**，距本次整理已超过一年。这次沿用原始权重，并以它验证现有的进球识别和集锦导出流程。
-
 ## 🧩整体pipeline
 
-![原版整体流程图，从篮球与篮筐检测到按进球时间戳剪出集锦](docs/figures/pipeline.png)
+<img width="1589" height="867" alt="屏幕截图 2025-12-16 231438" src="https://github.com/user-attachments/assets/6b113e21-f470-477b-b85f-d6520e7dd992" />
+
+
+## ✨ 核心功能
+
+- 🎯 **AI进球检测**：基于YOLOv8模型的篮球进球自动识别
+- 🎬 **视频集锦生成**：FFmpeg自动剪辑生成精彩进球集锦
+- 📊 **统计分析**：提供投篮统计和命中率分析
+- 🚀 **REST API**：完整的后端API接口服务
+- ⚡ **实时处理**：支持视频上传和实时处理进度反馈
+
+## 🛠️ 技术栈
+
+- **Flask** - Python Web框架
+- **YOLOv8** (Ultralytics) - AI目标检测模型
+- **OpenCV** - 计算机视觉库
+- **FFmpeg** - 视频处理工具
+
+## 📋 系统要求
+
+- **Python 3.8+**
+- **FFmpeg** (用于视频处理)
+- **支持的视频格式**：MP4, AVI, MOV, MKV
+
+## 🚀 快速开始
+
+```bash
+# 克隆项目
+git clone <repository-url>
+cd HoopCut
+
+# 进入后端目录
+cd backend
+
+# 创建虚拟环境
+python -m venv venv
+
+# 激活虚拟环境 (Windows)
+venv\Scripts\activate
+# 或 (Linux/macOS)
+source venv/bin/activate
+
+# 安装依赖
+pip install -r requirements.txt
+
+# 启动后端服务(测试阶段)
+python test_full_pipeline.py
+
+# 返回项目根目录
+cd ..
+
+# 进入前端目录
+cd frontend
+
+# 安装依赖
+npm install
+
+# 启动开发服务器
+npm run dev
+
+```
+
+## 处理过程页面
+
+<img width="2549" height="1247" alt="image" src="https://github.com/user-attachments/assets/617a48ed-3cf8-47d9-899f-c69b2920e541" />
 
 ## 进球判断逻辑
 
-绿线表示篮圈高度，蓝线连接球下降时跨过这一高度的两次相邻观测。两线交点落在篮圈的横向判定范围内时记为进球，落在范围外时记为未进。
+<img width="1551" height="805" alt="屏幕截图 2025-12-16 231541" src="https://github.com/user-attachments/assets/4c312c84-b87f-477f-afb8-52021b03ec8e" />
 
-![命中示例中，轨迹与篮圈高度线的交点位于篮圈范围内](docs/figures/shot-judgment-1.png)
+<img width="1587" height="778" alt="image" src="https://github.com/user-attachments/assets/982d31da-49cf-4e1f-bf6c-be8c6e9cce69" />
 
-![未中示例中，轨迹与篮圈高度线的交点位于篮圈范围外](docs/figures/shot-judgment-2.png)
 
-适合篮球和篮筐清晰可见的固定机位录像。遮挡、画面切换和同时出现多个球或篮筐可能影响判定。
 
-## 运行剪辑
+## 📁 项目结构
 
-需要 Python 3.10–3.13，以及 PATH 中支持 H.264（libx264）的 FFmpeg。建议使用 Python 3.12。
+```
+HoopCut/
+├── backend/                 # 后端代码
+│   ├── app.py              # 主应用文件
+│   ├── shot_detector_video.py  # 进球检测模块
+│   ├── video_processor.py   # 视频处理模块
+│   ├── utils.py            # 工具函数
+│   ├── requirements.txt    # 依赖配置
+│   ├── uploads/            # 上传文件目录
+│   ├── outputs/            # 输出文件目录
+│   └── AI-Basketball-Shot-Detection-Tracker/  # AI模型
+├── models/                 # 模型文件目录
+├── outputs/                # 全局输出目录
+├── uploads/                # 全局上传目录
+└── README.md              # 项目说明文档
+```
 
+## 📡 API接口
+
+### 上传视频并处理
 ```bash
-git clone https://github.com/RuiYang0122/HoopCut.git
-cd HoopCut
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ./src/vendor/ultralytics -e .
-hoopcut clip game.mp4 -o highlights.mp4
+POST /api/upload
+Content-Type: multipart/form-data
+
+# 参数
+- file: 视频文件 (MP4, AVI, MOV, MKV)
+- before_time: 进球前保留时间 (默认8秒)
+- after_time: 进球后保留时间 (默认2秒)
 ```
 
-Windows PowerShell 使用 `.\.venv\Scripts\Activate.ps1` 激活环境。模型随仓库提供。命令优先选用 CUDA 或 Apple MPS，其他环境使用 CPU，也可以用 `--device cpu` 指定。未检测到进球时，命令打印统计，输出路径为 `null`。
-
+### 获取处理状态
 ```bash
-# 调整片段长度，导出无轨迹标注的集锦
-hoopcut clip game.mp4 -o highlights.mp4 --before 5 --after 2 --clean
-
-# 查看其他参数
-hoopcut clip --help
+GET /api/status/{task_id}
 ```
 
-## 可视化工作台
-
-另外需要 Node.js 20.19+（20.x）或 22.12+。在已经激活虚拟环境的终端里运行：
-
+### 下载集锦视频
 ```bash
-python -m pip install -e ./src/vendor/ultralytics -e ".[studio]"
-hoopcut studio
+GET /api/download/{filename}
 ```
 
-打开第二个终端，从仓库根目录运行：
+## 📄 许可证
 
-```bash
-npm --prefix studio ci
-npm --prefix studio run dev
-```
+MIT License
 
-在浏览器打开 [http://localhost:5173](http://localhost:5173)，导入视频并设置剪辑时长。任务进度、统计和导出的集锦保存在本地 `.hoopcut/` 目录，可通过 `hoopcut studio --data-dir` 更换位置。
 
-| 处理进度 | 集锦和进球时间点 |
-| --- | --- |
-| ![处理进度页面，展示当前状态和任务参数](docs/screenshots/progress.png) | ![集锦结果页面，展示视频播放器和进球片段跳转](docs/screenshots/result.png) |
+## 🙏 致谢
+- 本项目受 [AI-Basketball-Shot-Detection-Tracker](https://github.com/avishah3/AI-Basketball-Shot-Detection-Tracker) 的启发，感谢作者提供的思路与开源贡献。
 
-## 目录导航
 
-```text
-src/hoopcut/
-  detection/    YOLOv8 视频推理与篮球轨迹判定
-  editing.py    FFmpeg 片段导出与拼接
-  pipeline.py   检测、统计与导出流程
-  cli.py        命令行入口
-  models/       2025 年初版 best.pt 权重
-  studio/       可视化工作台的本地任务适配
-src/vendor/ultralytics/  Ultralytics YOLO 官方源码
-studio/         可视化工作台界面
-assets/         原始演示视频
-docs/           工作台截图和原版算法图
-tests/          轨迹判定与剪辑参数回归测试
-```
 
-[Ultralytics v8.4.226](https://github.com/ultralytics/ultralytics/releases/tag/v8.4.226) 的官方源码位于 `src/vendor/ultralytics/`，对应提交 [`af210dc`](https://github.com/ultralytics/ultralytics/commit/af210dc17b1dc2cc2238611c56b4029d5e3ce3e3)。快速开始使用这份源码，加载 2025 年初版的 YOLOv8 权重。
 
-## 许可与致谢
 
-HoopCut 自有代码采用 [MIT 许可证](LICENSE)。随附的 Ultralytics 源码保留其 [AGPL-3.0 许可证](src/vendor/ultralytics/LICENSE)。进球轨迹判定的初版思路参考了 [AI-Basketball-Shot-Detection-Tracker](https://github.com/avishah3/AI-Basketball-Shot-Detection-Tracker)。
+
+
+**🏀 帮你发现篮球场上的每一个精彩瞬间！**
