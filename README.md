@@ -12,7 +12,7 @@
 
 </div>
 
-## 前端页面展示
+## 页面展示
 
 ![HoopCut 剪辑工作台](docs/screenshots/workbench.png)
 
