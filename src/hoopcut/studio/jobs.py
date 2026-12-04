@@ -6,7 +6,7 @@ from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
-from ..pipeline import ClipOptions, create_highlight
+from ..pipeline import ClipOptions, Progress, create_highlight
 
 TERMINAL = {"completed", "failed"}
 logger = logging.getLogger(__name__)
@@ -68,9 +68,15 @@ class Jobs:
             except Exception:
                 logger.exception("Unable to publish job progress")
 
+        def on_progress(event: Progress) -> None:
+            update(
+                event.status, event.percent, event.message,
+                current=event.current, total=event.total,
+            )
+
         try:
             output = self.outputs / f"{task_id}_highlight.mp4"
-            reel = create_highlight(source, output, options, self.model, self.device, update)
+            reel = create_highlight(source, output, options, self.model, self.device, on_progress=on_progress)
             result = {
                 "totalShots": reel.attempts, "madeShots": reel.makes, "accuracy": reel.accuracy,
                 "highlightVideo": reel.output.name if reel.output else None,

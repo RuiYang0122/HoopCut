@@ -13,6 +13,15 @@ Reporter = Callable[[str, int, str], None]
 
 
 @dataclass(frozen=True)
+class Progress:
+    status: str
+    percent: int
+    message: str
+    current: int | None = None
+    total: int | None = None
+
+
+@dataclass(frozen=True)
 class ClipOptions:
     before: float = 3
     after: float = 1
@@ -42,6 +51,8 @@ def create_highlight(
     model_path: Path = DEFAULT_MODEL,
     device: str | None = None,
     report: Reporter | None = None,
+    *,
+    on_progress: Callable[[Progress], None] | None = None,
 ) -> Reel:
     source, output, model_path = (Path(path).resolve() for path in (source, output, model_path))
     if source == output or output.suffix.lower() != ".mp4":
@@ -52,9 +63,13 @@ def create_highlight(
         raise ValueError(f"找不到模型权重：{model_path}")
     ffmpeg_path()
 
-    def notify(status: str, progress: int, text: str) -> None:
+    def notify(
+        status: str, progress: int, text: str, current: int | None = None, total: int | None = None
+    ) -> None:
         if report is not None:
             report(status, progress, text)
+        if on_progress is not None:
+            on_progress(Progress(status, progress, text, current, total))
 
     notify("detecting", 5, "正在加载 YOLOv8 模型")
     from .detection.video import BasketballShotDetector
@@ -66,7 +81,7 @@ def create_highlight(
         def on_frame(current: int, total: int) -> None:
             progress = 8 + int(62 * min(current / total, 1)) if total > 0 else 8
             label = f"已分析 {current:,} / {total:,} 帧" if total > 0 else f"已分析 {current:,} 帧"
-            notify("detecting", progress, label)
+            notify("detecting", progress, label, current, total if total > 0 else None)
 
         detection = detector.analyze(source, annotated, on_frame=on_frame)
         segments = []
@@ -90,7 +105,7 @@ def create_highlight(
         notify("generating", 75, f"正在生成 {len(segments)} 段进球片段")
 
         def on_segment(current: int, total: int) -> None:
-            notify("generating", 75 + int(22 * current / total), f"已导出 {current} / {total} 段")
+            notify("generating", 75 + int(22 * current / total), f"已导出 {current} / {total} 段", current, total)
 
         export_reel(source, detection.annotated, segments, output, on_segment)
     return Reel(attempts, makes, accuracy, segments, output)

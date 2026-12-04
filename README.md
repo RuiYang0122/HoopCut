@@ -1,159 +1,108 @@
 # 🏀 HoopCut
 
+**English** · [简体中文](README.zh-CN.md)
+
 <div align="center">
 
-![Python](https://img.shields.io/badge/Python-3.8+-blue?style=for-the-badge&logo=python)
-![YOLOv8](https://img.shields.io/badge/YOLOv8-AI%20Detection-green?style=for-the-badge)
-![Flask](https://img.shields.io/badge/Flask-Backend-red?style=for-the-badge&logo=flask)
+![Python](https://img.shields.io/badge/Python-3.10%E2%80%933.13-blue?style=for-the-badge&logo=python)
+![YOLOv8](https://img.shields.io/badge/YOLOv8-Object%20Detection-green?style=for-the-badge)
+![FFmpeg](https://img.shields.io/badge/FFmpeg-Video%20Editing-2b8540?style=for-the-badge&logo=ffmpeg)
+![License](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
 
-**🎯 基于AI的篮球视频自动剪辑系统**
+**🎯 AI-powered basketball highlight editor**
 
-使用YOLOv8深度学习模型实现篮球进球自动检测和视频集锦生成的后端API服务。
+HoopCut finds made shots in basketball footage and turns them into an MP4 highlight reel.
 
 </div>
 
-## 页面展示
+## 🎞️ Workbench
 
-![HoopCut 剪辑工作台](docs/screenshots/workbench.png)
+![HoopCut’s English workbench showing the ball trajectory, video upload, and clip settings](docs/screenshots/workbench-en.png)
 
-## 🎬 演示视频
-<video src="./assets/result-demo.mp4" controls width="720">
-你的浏览器不支持 video 标签。可点击链接直接下载查看。
-</video>
-
+## 🎬 Demo
 
 https://github.com/user-attachments/assets/8723aabc-38b1-4c8e-90a3-13d688a820bf
 
-## 🧩整体pipeline
+[Original practice footage](assets/run-demo.mp4) · [Recording of the original run](assets/result-demo.mp4)
 
-<img width="1589" height="867" alt="屏幕截图 2025-12-16 231438" src="https://github.com/user-attachments/assets/6b113e21-f470-477b-b85f-d6520e7dd992" />
+## 🧩 Pipeline
 
+![Original pipeline diagram showing video frames, ball and hoop detection, shot tracking, and highlight export](https://github.com/user-attachments/assets/6b113e21-f470-477b-b85f-d6520e7dd992)
 
-## ✨ 核心功能
+## ✨ Features
 
-- 🎯 **AI进球检测**：基于YOLOv8模型的篮球进球自动识别
-- 🎬 **视频集锦生成**：FFmpeg自动剪辑生成精彩进球集锦
-- 📊 **统计分析**：提供投篮统计和命中率分析
-- 🚀 **REST API**：完整的后端API接口服务
-- ⚡ **实时处理**：支持视频上传和实时处理进度反馈
+- 🎯 **Shot detection** uses YOLOv8 to locate the basketball and hoop. A trajectory rule determines whether the shot went in.
+- ✂️ **Automatic editing** cuts around made shots and combines the clips into an MP4. You can set how much footage to keep before and after each basket.
+- 📊 **Shot statistics** show the detected attempts, makes, and shooting percentage. The workbench also lets you jump to individual clips.
+- 🌐 **Bilingual workbench** follows the browser’s language on first visit. The language button lets you switch and remembers your choice.
 
-## 🛠️ 技术栈
+The bundled YOLOv8 checkpoint dates to HoopCut’s first version in October 2025. The source includes the tested [Ultralytics v8.4.226 release](https://github.com/ultralytics/ultralytics/releases/tag/v8.4.226).
 
-- **Flask** - Python Web框架
-- **YOLOv8** (Ultralytics) - AI目标检测模型
-- **OpenCV** - 计算机视觉库
-- **FFmpeg** - 视频处理工具
+## 📋 Requirements
 
-## 📋 系统要求
+- Python 3.10–3.13 and FFmpeg with `libx264` available on your PATH.
+- Node.js 20.19+ on the 20.x line, or 22.12+, for the optional workbench.
+- The workbench accepts MP4, MOV, MKV, AVI, WEBM, WMV, and FLV files up to 2 GB. Video decoding depends on the available codecs.
 
-- **Python 3.8+**
-- **FFmpeg** (用于视频处理)
-- **支持的视频格式**：MP4, AVI, MOV, MKV
-
-## 🚀 快速开始
+## 🚀 Quick start
 
 ```bash
-# 克隆项目
-git clone <repository-url>
+git clone https://github.com/RuiYang0122/HoopCut.git
 cd HoopCut
-
-# 进入后端目录
-cd backend
-
-# 创建虚拟环境
-python -m venv venv
-
-# 激活虚拟环境 (Windows)
-venv\Scripts\activate
-# 或 (Linux/macOS)
-source venv/bin/activate
-
-# 安装依赖
-pip install -r requirements.txt
-
-# 启动后端服务(测试阶段)
-python test_full_pipeline.py
-
-# 返回项目根目录
-cd ..
-
-# 进入前端目录
-cd frontend
-
-# 安装依赖
-npm install
-
-# 启动开发服务器
-npm run dev
-
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ./src/vendor/ultralytics -e .
+hoopcut clip game.mp4 -o highlights.mp4
 ```
 
-## 处理过程页面
+On Windows, activate the environment with `.\.venv\Scripts\Activate.ps1` in PowerShell. The default cut keeps three seconds before and one second after each detected basket. Use `--before` and `--after` to adjust those windows, or `--clean` to export without the tracking overlay.
 
-<img width="2549" height="1247" alt="image" src="https://github.com/user-attachments/assets/617a48ed-3cf8-47d9-899f-c69b2920e541" />
+### Optional visual workbench
 
-## 进球判断逻辑
+From the repository root, run the first two commands in your activated Python environment.
 
-<img width="1551" height="805" alt="屏幕截图 2025-12-16 231541" src="https://github.com/user-attachments/assets/4c312c84-b87f-477f-afb8-52021b03ec8e" />
-
-<img width="1587" height="778" alt="image" src="https://github.com/user-attachments/assets/982d31da-49cf-4e1f-bf6c-be8c6e9cce69" />
-
-
-
-## 📁 项目结构
-
-```
-HoopCut/
-├── backend/                 # 后端代码
-│   ├── app.py              # 主应用文件
-│   ├── shot_detector_video.py  # 进球检测模块
-│   ├── video_processor.py   # 视频处理模块
-│   ├── utils.py            # 工具函数
-│   ├── requirements.txt    # 依赖配置
-│   ├── uploads/            # 上传文件目录
-│   ├── outputs/            # 输出文件目录
-│   └── AI-Basketball-Shot-Detection-Tracker/  # AI模型
-├── models/                 # 模型文件目录
-├── outputs/                # 全局输出目录
-├── uploads/                # 全局上传目录
-└── README.md              # 项目说明文档
-```
-
-## 📡 API接口
-
-### 上传视频并处理
 ```bash
-POST /api/upload
-Content-Type: multipart/form-data
-
-# 参数
-- file: 视频文件 (MP4, AVI, MOV, MKV)
-- before_time: 进球前保留时间 (默认8秒)
-- after_time: 进球后保留时间 (默认2秒)
+python -m pip install -e ./src/vendor/ultralytics -e ".[studio]"
+hoopcut studio
 ```
 
-### 获取处理状态
+In a second terminal, run the workbench and open it in your browser. [Open the local workbench](http://localhost:5173)
+
 ```bash
-GET /api/status/{task_id}
+npm --prefix studio ci
+npm --prefix studio run dev
 ```
 
-### 下载集锦视频
-```bash
-GET /api/download/{filename}
+![English results screen with the generated reel, shot statistics, and clip navigation](docs/screenshots/result-en.png)
+
+## 🏀 How HoopCut detects a basket
+
+The green line represents the height of the rim. The blue line joins the last observed ball position above that height to the next position below it. HoopCut estimates where the ball crosses the green line and checks whether the crossing falls within the rim’s horizontal scoring area.
+
+![Made shot with the trajectory crossing the rim height inside the scoring area](https://github.com/user-attachments/assets/4c312c84-b87f-477f-afb8-52021b03ec8e)
+
+![Missed shot with the trajectory crossing the rim height outside the scoring area](https://github.com/user-attachments/assets/982d31da-49cf-4e1f-bf6c-be8c6e9cce69)
+
+## 📁 Project layout
+
+```text
+src/hoopcut/
+  detection/     YOLOv8 inference and trajectory-based shot detection
+  editing.py     FFmpeg clip export and assembly
+  pipeline.py    Detection and editing pipeline
+  cli.py         Command-line entry point
+  models/        Original basketball checkpoint
+  studio/        Local workbench service
+src/vendor/ultralytics/  Official Ultralytics source
+studio/                  Bilingual visual workbench
+assets/                  Original demos
+docs/screenshots/        Workbench screenshots
 ```
 
-## 📄 许可证
+## 📄 License
 
-MIT License
+HoopCut’s own code is available under the [MIT License](LICENSE). The bundled Ultralytics source retains its [AGPL-3.0 license](src/vendor/ultralytics/LICENSE).
 
+## 🙏 Acknowledgments
 
-## 🙏 致谢
-- 本项目受 [AI-Basketball-Shot-Detection-Tracker](https://github.com/avishah3/AI-Basketball-Shot-Detection-Tracker) 的启发，感谢作者提供的思路与开源贡献。
-
-
-
-
-
-
-
-**🏀 帮你发现篮球场上的每一个精彩瞬间！**
+This project was inspired by [AI-Basketball-Shot-Detection-Tracker](https://github.com/avishah3/AI-Basketball-Shot-Detection-Tracker). Thanks to the author for sharing the idea and contributing it as open source.

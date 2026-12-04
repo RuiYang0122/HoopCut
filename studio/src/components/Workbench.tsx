@@ -3,28 +3,32 @@ import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
-import { formats, maxFileSize, startJob } from '../api'
+import { formats, maxFileSize, RequestError, startJob } from '../api'
+import { useLocale } from '../locale'
 import { Workflow } from './Layout'
 
+type UploadIssue = { kind: 'formatError' | 'sizeError' | 'connectionError' | 'processingError'; detail?: string }
+
 export function Workbench() {
+  const { locale, t } = useLocale()
   const navigate = useNavigate()
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
   const [percent, setPercent] = useState(0)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<UploadIssue | null>(null)
 
   function choose(next?: File) {
     if (!next || busy) return
     const extension = next.name.split('.').pop()?.toLowerCase()
     if (!formats.some((format) => format === extension) || !next.name.includes('.')) {
-      setError('请选择 MP4、MOV、MKV、AVI、WEBM、WMV 或 FLV 视频。')
+      setError({ kind: 'formatError' })
     } else if (next.size === 0 || next.size > maxFileSize) {
-      setError('请选择不超过 2 GB 的非空视频。')
+      setError({ kind: 'sizeError' })
     } else {
       setFile(next)
-      setError('')
+      setError(null)
     }
   }
 
@@ -33,7 +37,7 @@ export function Workbench() {
     if (!file || busy) return
     const values = new FormData(event.currentTarget)
     setBusy(true)
-    setError('')
+    setError(null)
     setPercent(0)
     try {
       const task = await startJob(file, {
@@ -43,7 +47,9 @@ export function Workbench() {
       }, setPercent)
       navigate(`/progress/${task}`)
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : '任务启动失败')
+      const status = issue instanceof RequestError ? issue.status : 0
+      const kind = status === 413 ? 'sizeError' : status === 0 || status >= 500 ? 'connectionError' : 'processingError'
+      setError({ kind, detail: issue instanceof RequestError ? issue.message : undefined })
       setBusy(false)
     }
   }
@@ -51,28 +57,28 @@ export function Workbench() {
   return (
     <>
       <section className="page-intro">
-        <h1>篮球视频<span className="accent">自动剪辑</span></h1>
-        <p>导入训练或比赛录像，识别进球时刻，一键生成可下载的高光集锦。</p>
+        <h1>{t.heroLead}<span className="accent">{t.heroAccent}</span></h1>
+        <p>{t.intro}</p>
       </section>
       <div className="workbench-grid">
         <section className="panel footage">
           <div className="sample-image">
-            <img src="/reel-poster.webp" alt="篮球穿过篮圈，画面标有蓝色飞行轨迹和红色检测框" />
-            <span className="image-label"><span /> 轨迹标注</span>
-            <Link className="sample-play" to="/demo" aria-label="播放项目演示"><Play size={25} fill="currentColor" /></Link>
+            <img src="/reel-poster.webp" alt={t.sampleAlt} />
+            <span className="image-label"><span /> {t.annotation}</span>
+            <Link className="sample-play" to="/demo" aria-label={t.playDemo}><Play size={25} fill="currentColor" /></Link>
           </div>
           <div className="sample-caption">
             <div className="caption-label">
               <span className="subtle-icon"><Film size={19} /></span>
-              <div><strong>进球轨迹 · 实拍示例</strong><small>蓝点标记轨迹，红框标记篮球</small></div>
+              <div><strong>{t.sample}</strong><small>{t.sampleKey}</small></div>
             </div>
-            <Link to="/demo" className="secondary-link">观看演示 <ArrowRight size={16} /></Link>
+            <Link to="/demo" className="secondary-link">{t.watchDemo} <ArrowRight size={16} /></Link>
           </div>
         </section>
         <form className="panel upload-panel" onSubmit={(event) => void submit(event)}>
           <div className="panel-heading">
-            <h2>新建剪辑</h2>
-            <p>选择一段视频，设置进球前后保留的时间。</p>
+            <h2>{t.newEdit}</h2>
+            <p>{t.newEditDetail}</p>
           </div>
           <div
             className={`dropzone ${dragging ? 'is-dragging' : ''} ${file ? 'has-file' : ''}`}
@@ -80,7 +86,7 @@ export function Workbench() {
             onDragLeave={() => setDragging(false)}
             onDrop={(event) => { event.preventDefault(); setDragging(false); choose(event.dataTransfer.files[0]) }}
           >
-            <input ref={input} type="file" hidden aria-label="选择视频文件" accept={formats.map((format) => `.${format}`).join(',')} onChange={(event) => {
+            <input ref={input} type="file" hidden aria-label={t.selectFile} accept={formats.map((format) => `.${format}`).join(',')} onChange={(event) => {
               choose(event.currentTarget.files?.[0])
               event.currentTarget.value = ''
             }} />
@@ -88,28 +94,28 @@ export function Workbench() {
               <div className="selected-file">
                 <span className="upload-icon"><Film size={23} /></span>
                 <span className="file-info"><strong title={file.name}>{file.name}</strong><small>{(file.size / 1024 ** 2).toFixed(1)} MB</small></span>
-                <button className="icon-button" aria-label="移除视频" type="button" disabled={busy} onClick={() => { setFile(null); setError('') }}><X size={18} /></button>
+                <button className="icon-button" aria-label={t.removeFile} type="button" disabled={busy} onClick={() => { setFile(null); setError(null) }}><X size={18} /></button>
               </div>
             ) : (
               <button className="choose-file" type="button" disabled={busy} onClick={() => input.current?.click()}>
                 <span className="upload-icon"><UploadCloud size={23} /></span>
-                <strong>点击选择或拖入视频</strong>
-                <small>MP4、MOV、MKV、AVI、WEBM、WMV、FLV · 最大 2 GB</small>
+                <strong>{t.dropFile}</strong>
+                <small>{t.formats}</small>
               </button>
             )}
           </div>
           <fieldset disabled={busy}>
-            <legend><SlidersHorizontal size={15} /> 剪辑设置</legend>
+            <legend><SlidersHorizontal size={15} /> {t.settings}</legend>
             <div className="fields">
-              <label>进球前<div><input name="before" type="number" defaultValue={3} min={1} max={30} step="0.1" required /><span>秒</span></div></label>
-              <label>进球后<div><input name="after" type="number" defaultValue={1} min={1} max={10} step="0.1" required /><span>秒</span></div></label>
+              <label>{t.before}<div><input name="before" type="number" defaultValue={3} min={1} max={30} step="0.1" required /><span>{t.secondUnit}</span></div></label>
+              <label>{t.after}<div><input name="after" type="number" defaultValue={1} min={1} max={10} step="0.1" required /><span>{t.secondUnit}</span></div></label>
             </div>
-            <label className="toggle-row"><input type="checkbox" name="annotate" defaultChecked /><span className="switch" /><span>保留篮球检测框和轨迹</span></label>
+            <label className="toggle-row"><input type="checkbox" name="annotate" defaultChecked /><span className="switch" /><span>{t.annotationToggle}</span></label>
           </fieldset>
-          {error && <div role="alert" className="notice"><CircleAlert size={17} />{error}</div>}
-          {busy && <progress className="upload-progress" value={percent} max={100} aria-label="上传进度" />}
+          {error && <div role="alert" className="notice"><CircleAlert size={17} />{(locale === 'zh-CN' && error.detail) || t[error.kind]}</div>}
+          {busy && <progress className="upload-progress" value={percent} max={100} aria-label={t.uploadProgress} />}
           <button type="submit" className="primary-button" disabled={!file || busy}>
-            {busy ? (percent < 100 ? `正在上传 · ${percent}%` : '正在创建任务…') : '生成进球集锦'}
+            {busy ? (percent < 100 ? t.uploading(percent) : t.starting) : t.generate}
             <ArrowRight size={19} />
           </button>
         </form>

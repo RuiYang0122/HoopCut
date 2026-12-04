@@ -1,22 +1,32 @@
-import { ArrowUpRight, CirclePlay, Clapperboard, Github, Orbit, ScanLine, Scissors, Video } from 'lucide-react'
+import { ArrowUpRight, CirclePlay, Clapperboard, Github, Globe2, Orbit, ScanLine, Scissors, Video } from 'lucide-react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 
+import { useLocale } from '../locale'
+
 export function Layout() {
+  const { locale, t, toggleLocale } = useLocale()
+
   return (
     <>
       <header className="site-header">
         <div className="site-width header-inner">
-          <Link to="/" className="brand" aria-label="HoopCut 首页">
+          <Link to="/" className="brand" aria-label={t.home}>
             <span className="brand-mark"><Orbit strokeWidth={2.4} size={23} /></span>
             Hoop<span>Cut</span>
           </Link>
-          <nav aria-label="主导航">
-            <NavLink to="/" end><Clapperboard size={16} /> 剪辑工作台</NavLink>
-            <NavLink to="/demo"><CirclePlay size={16} /> 演示</NavLink>
+          <nav aria-label={t.navigation}>
+            <NavLink to="/" end><Clapperboard size={16} /> {t.workbench}</NavLink>
+            <NavLink to="/demo"><CirclePlay size={16} /> {t.demo}</NavLink>
           </nav>
-          <a className="source-link" href="https://github.com/RuiYang0122/HoopCut" target="_blank" rel="noreferrer" aria-label="GitHub 源码">
-            <Github size={19} /> <span>GitHub</span><ArrowUpRight size={13} />
-          </a>
+          <div className="header-actions">
+            <button type="button" className="language-switch" onClick={toggleLocale} aria-label={t.switchLanguage} title={t.switchLanguage}>
+              <Globe2 size={15} />
+              <span lang={locale === 'en' ? 'zh-CN' : 'en'}>{locale === 'en' ? '中文' : 'EN'}</span>
+            </button>
+            <a className="source-link" href="https://github.com/RuiYang0122/HoopCut" target="_blank" rel="noreferrer" aria-label={t.source}>
+              <Github size={19} /> <span>GitHub</span><ArrowUpRight size={13} />
+            </a>
+          </div>
         </div>
       </header>
       <main className="site-width"><Outlet /></main>
@@ -25,11 +35,13 @@ export function Layout() {
 }
 
 export function Workflow() {
+  const { t } = useLocale()
+
   return (
-    <section className="workflow" aria-label="剪辑流程">
-      <div><Video size={19} /><span><strong>导入录像</strong><small>比赛或训练实拍</small></span></div>
-      <div><ScanLine size={19} /><span><strong>识别进球</strong><small>检测篮球与篮筐，分析轨迹</small></span></div>
-      <div><Scissors size={19} /><span><strong>生成集锦</strong><small>截取进球片段，合并为 MP4</small></span></div>
+    <section className="workflow" aria-label={t.workflow}>
+      <div><Video size={19} /><span><strong>{t.importVideo}</strong><small>{t.importDetail}</small></span></div>
+      <div><ScanLine size={19} /><span><strong>{t.detect}</strong><small>{t.detectDetail}</small></span></div>
+      <div><Scissors size={19} /><span><strong>{t.export}</strong><small>{t.exportDetail}</small></span></div>
     </section>
   )
 }

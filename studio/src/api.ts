@@ -15,6 +15,8 @@ export type Job = {
   status: 'starting' | 'detecting' | 'generating' | 'completed' | 'failed'
   progress: number
   stage: string
+  current?: number | null
+  total?: number | null
   completed: boolean
   filename?: string
   settings?: { before: number; after: number; annotate: boolean }

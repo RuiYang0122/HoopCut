@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 
+import { LocaleProvider } from './LocaleProvider'
 import { Demo } from './components/Demo'
 import { Layout } from './components/Layout'
 import { Task } from './components/Task'
@@ -20,4 +21,4 @@ const router = createBrowserRouter([{
   ],
 }])
 
-createRoot(document.getElementById('root')!).render(<StrictMode><RouterProvider router={router} /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><LocaleProvider><RouterProvider router={router} /></LocaleProvider></StrictMode>)
